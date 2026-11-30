@@ -4,9 +4,6 @@ Starts the project's own nodes (mission state, movement, vision, planner, camera
 Launch arguments:
     backend:=gazebo|go2        where movement commands go (simulator or real robot)
     network_interface:=eth0    network interface of the real robot (backend:=go2 only)
-    slam:=slam_toolbox|rtabmap which SLAM to use (default slam_toolbox):
-                                 slam_toolbox -> navigation.launch.py (2D map)
-                                 rtabmap      -> navigation_rtabmap.launch.py (3D + 2D map)
 
 The simulator is NOT started here - start it first, with static_map_to_odom:=false.
 """
@@ -16,27 +13,17 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
     launch_directory = os.path.join(get_package_share_directory("goto"), "launch")
 
-    # Exactly ONE of these may run: both slam_toolbox and RTAB-Map publish the
-    # map -> odom transform, and a frame with two publishers breaks TF.
-    slam_backend = LaunchConfiguration("slam")
-
-    slam_toolbox_navigation_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(os.path.join(launch_directory, "navigation.launch.py")),
-        condition=IfCondition(PythonExpression(["'", slam_backend, "' == 'slam_toolbox'"])),
-    )
-
-    rtabmap_navigation_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(os.path.join(launch_directory, "navigation_rtabmap.launch.py")),
-        condition=IfCondition(PythonExpression(["'", slam_backend, "' == 'rtabmap'"])),
+    # slam_toolbox (2D map) + Nav2
+    navigation_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(launch_directory, "navigation.launch.py"))
     )
 
     return LaunchDescription(
@@ -47,13 +34,7 @@ def generate_launch_description():
                 default_value="eth0",
                 description="Network interface of the real robot (backend:=go2 only)",
             ),
-            DeclareLaunchArgument(
-                "slam",
-                default_value="slam_toolbox",
-                description="SLAM backend: slam_toolbox (2D map) or rtabmap (3D map + 2D grid)",
-            ),
-            slam_toolbox_navigation_launch,
-            rtabmap_navigation_launch,
+            navigation_launch,
             # Single source of truth for the mission state - the other nodes follow it
             Node(
                 package="goto",

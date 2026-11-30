@@ -1,4 +1,4 @@
-# slam_toolbox settings while exploring on its own (scripts/build_run_sim_autonomous_mapping_slam_toolbox.sh).
+# slam_toolbox settings while exploring on its own (scripts/build_run_sim_autonomous_mapping.sh).
 # Merged into slam_params.yaml at launch (goto/node_utils/merge_params.py); bringup.launch.py keeps the plain file.
 
 slam_toolbox:

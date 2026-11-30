@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import ndimage
 
-OCCUPIED_VALUE = 50  # cells at or above this are walls (RTAB-Map publishes only 0, 100 and -1)
+OCCUPIED_VALUE = 50  # cells at or above this are walls (slam_toolbox publishes only 0, 100 and -1)
 LETHAL_COST = 100  # costmap value of a cell with an obstacle in it
 INSCRIBED_COST = 99  # costmap value of a cell where the robot's centre can't be: its body would touch an obstacle
 EIGHT_CONNECTED = np.ones((3, 3), dtype=bool)  # frontier cells touching diagonally belong together

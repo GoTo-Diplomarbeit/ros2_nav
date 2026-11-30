@@ -46,7 +46,6 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
-from rtabmap_msgs.msg import Info
 from std_msgs.msg import ColorRGBA, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
@@ -76,7 +75,6 @@ DEBUG_CROP_M = 3.0  # how far around the robot the costmap is saved when the rob
 
 TICK_PERIOD_S = 1.0  # how often the explorer re-checks what to do
 STATUS_PERIOD_S = 2.0  # the status is repeated this often even if nothing changed
-RTABMAP_SILENT_S = 5.0  # no /info for this long: RTAB-Map is busy, don't choose new goals
 MIN_KNOWN_FREE_M2 = 5.0  # a map with less free area is just starting, not finished (slam_toolbox's first scan: ~10 m2)
 STOPPED_AFTER_S = 1.0  # the robot counts as standing after this long without motion
 PAUSE_TIMEOUT_S = 4.0  # pausing is reported after this long even if the robot still moves
@@ -110,7 +108,7 @@ ORANGE = ColorRGBA(r=1.0, g=0.6, b=0.1, a=1.0)
 
 
 class Mode(Enum):
-    WAITING = "waiting"  # not ready: no map, RTAB-Map silent, no Nav2 or no position yet
+    WAITING = "waiting"  # not ready: no map, no Nav2 or no position yet
     EXPLORING = "exploring"
     PAUSING = "pausing"  # stop requested, waiting until the robot stands
     PAUSED = "paused"  # standing; _pause_reason says why: paused, done, stuck or time_limit
@@ -155,9 +153,6 @@ class AutonomousMappingNode(NodeWrapper):
             time_limit_s=node.declare_parameter("time_limit_s", 1800.0).value,
             done_checks=node.declare_parameter("done_checks", 3).value,
             start_paused=node.declare_parameter("start_paused", False).value,
-            # true only with RTAB-Map (build_run_sim_autonomous_mapping.sh): the explorer then waits while RTAB-Map is
-            # busy rebuilding its map. slam_toolbox sends no /info, so waiting for it would never end.
-            wait_for_rtabmap=node.declare_parameter("wait_for_rtabmap", False).value,
             # A folder: when the robot is cut off, the costmap around it is saved there (cut_off_<time>.npz)
             debug_dir=node.declare_parameter("debug_dir", "").value,
         )
@@ -166,8 +161,7 @@ class AutonomousMappingNode(NodeWrapper):
         self._markers_publisher = node.create_publisher(MarkerArray, MARKERS_TOPIC, 1)
         node.create_subscription(String, COMMAND_TOPIC, self._on_command, 10)
         node.create_subscription(OccupancyGrid, COSTMAP_TOPIC, self._on_costmap, COSTMAP_QOS)
-        # Best effort connects to publishers of either kind, so a QoS mismatch can't silence these two
-        node.create_subscription(Info, "/info", self._on_info, qos_profile_sensor_data)  # RTAB-Map's sign of life
+        # Best effort connects to publishers of either kind, so a QoS mismatch can't silence it
         node.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data)
 
         self._tf_buffer = Buffer()
@@ -194,7 +188,6 @@ class AutonomousMappingNode(NodeWrapper):
         self._map_changed = False
         self._clusters = []  # the frontiers of the newest map
         self._clusters_time = 0.0
-        self._info_time = -math.inf  # when RTAB-Map last sent /info
         self._last_motion_time = 0.0
 
         # The explorer
@@ -252,9 +245,6 @@ class AutonomousMappingNode(NodeWrapper):
         self._grid = costmap_to_grid(costmap)
         self._map_changed = True
 
-    def _on_info(self, _message: Info) -> None:
-        self._info_time = time.monotonic()
-
     def _on_odom(self, message: Odometry) -> None:
         twist = message.twist.twist
         if math.hypot(twist.linear.x, twist.linear.y) > MOVING_SPEED or abs(twist.angular.z) > MOVING_SPEED:
@@ -296,8 +286,7 @@ class AutonomousMappingNode(NodeWrapper):
             self._pause("time_limit")
             return
 
-        # An active goal is supervised even while RTAB-Map is silent: Nav2 keeps the last map
-        problem = self._not_ready(need_rtabmap=self._goal is None, now=now)
+        problem = self._not_ready()
         if problem:
             self._mode, self._waiting_for = Mode.WAITING, problem
             return
@@ -310,12 +299,10 @@ class AutonomousMappingNode(NodeWrapper):
         else:
             self._pick_next_goal(now)
 
-    def _not_ready(self, need_rtabmap: bool, now: float) -> str:
+    def _not_ready(self) -> str:
         """What the explorer is still waiting for, "" if nothing."""
         if self._grid is None or self._known_free_m2() < MIN_KNOWN_FREE_M2:
             return "costmap"
-        if need_rtabmap and self._p.wait_for_rtabmap and now - self._info_time > RTABMAP_SILENT_S:
-            return "rtabmap"
         if not self._navigator.server_is_ready() or not self._path_planner.server_is_ready():
             return "nav2"
         if self._robot_xy() is None:

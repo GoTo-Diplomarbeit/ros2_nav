@@ -1,11 +1,11 @@
 """
-Puts a small overrides file on top of a ROS parameter file, so a run can change a few Nav2 settings
-without keeping a second copy of the whole nav2_params.yaml.
+Puts a small overrides file on top of a ROS parameter file, so a run can change a few Nav2 or slam_toolbox
+settings without keeping a second copy of the whole parameter file.
 
     python3 -m goto.node_utils.merge_params <base.yaml> <overrides.yaml> <out.yaml>
 
-Used by scripts/build_run_sim_autonomous_mapping.sh: the merged file is written to the run's log folder
-and handed to Nav2, while build_run_sim_navigation.sh keeps using the unchanged nav2_params.yaml.
+Used by scripts/build_run_sim_autonomous_mapping.sh (Nav2 and slam_toolbox) and build_run_sim_navigation.sh
+(slam_toolbox only): the merged file is written to the run's log folder and handed to the launch.
 """
 
 import copy
