@@ -13,7 +13,6 @@ x-gui: &gui
     # and Gazebo falls back to CPU rendering. Read-only mount fixes this.
     - /sys:/sys:ro
     # photos taken by the vision node (saved to ~/go2_detections inside the container, which runs as root)
-    - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
     - ${HOME}/go2_detections:/root/go2_detections
     - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
   environment:
@@ -71,6 +70,7 @@ services:
     network_mode: host
     volumes:
       - *ws
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
     environment:
       - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
       - CYCLONEDDS_URI=file:///ws/cyclone.xml
