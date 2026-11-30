@@ -43,6 +43,9 @@ The `release` container should show as `running`.
 bash scripts/build_run_project.sh
 ```
 
+Pass `--hotspot` to start the hotspot; it is disabled by default. Use
+`--no-hotspot` to explicitly leave it disabled.
+
 ### Launch Gazebo
 
 ```shell

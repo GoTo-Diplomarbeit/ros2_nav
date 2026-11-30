@@ -3,66 +3,52 @@ import subprocess
 CON_NAME = "GoGuideAP"
 IFNAME = "wlan0"  # dongle interface name on the robot
 
+PROFILE_ARGS = [
+    "type",
+    "wifi",
+    "ifname",
+    IFNAME,
+    "con-name",
+    CON_NAME,
+    "autoconnect",
+    "no",
+    "ssid",
+    "GoGuide",
+    "802-11-wireless.mode",
+    "ap",
+    "wifi-sec.key-mgmt",
+    "wpa-psk",
+    "wifi-sec.psk",
+    "yourpassword123",
+    "ipv4.method",
+    "shared",
+    "ipv6.method",
+    "ignore",
+]
 
-def _run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-    return r.returncode == 0, r.stderr.strip()
+
+def _nmcli(*args, check=True):
+    result = subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=15)
+    if check and result.returncode:
+        raise RuntimeError(f"nmcli {' '.join(args[:2])} failed: {result.stderr.strip()}")
+    return result
 
 
 def _create_profile():
-    _run(["nmcli", "connection", "delete", CON_NAME])
-    ok, err = _run(
-        [
-            "nmcli",
-            "connection",
-            "add",
-            "type",
-            "wifi",
-            "ifname",
-            IFNAME,
-            "con-name",
-            CON_NAME,
-            "autoconnect",
-            "no",
-            "ssid",
-            "GoGuide",
-            "802-11-wireless.mode",
-            "ap",
-            "wifi-sec.key-mgmt",
-            "wpa-psk",
-            "wifi-sec.psk",
-            "yourpassword123",
-            "ipv4.method",
-            "shared",
-            "ipv6.method",
-            "ignore",
-        ]
-    )
-    if not ok:
-        raise RuntimeError(f"Hotspot profile creation failed: {err}")
+    _nmcli("connection", "delete", CON_NAME, check=False)
+    _nmcli("connection", "add", *PROFILE_ARGS)
 
 
 def hotspot_start():
-    ok, _ = _run(["nmcli", "connection", "up", CON_NAME])
-    if not ok:  # profile missing or broken: recreate and retry
-        _create_profile()
-        ok, err = _run(["nmcli", "connection", "up", CON_NAME])
-        if not ok:
-            raise RuntimeError(f"Hotspot start failed: {err}")
+    if _nmcli("connection", "up", CON_NAME, check=False).returncode:
+        _create_profile()  # profile missing or broken
+        _nmcli("connection", "up", CON_NAME)
 
 
 def hotspot_stop():
-    ok, err = _run(["nmcli", "connection", "down", CON_NAME])
-    if not ok:
-        raise RuntimeError(f"Hotspot stop failed: {err}")
+    _nmcli("connection", "down", CON_NAME)
 
 
 def hotspot_active():
-    _, _ = None, None
-    r = subprocess.run(
-        ["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    return CON_NAME in r.stdout.splitlines()
+    result = _nmcli("-t", "-f", "NAME", "connection", "show", "--active")
+    return CON_NAME in result.stdout.splitlines()

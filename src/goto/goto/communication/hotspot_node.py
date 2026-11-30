@@ -17,34 +17,26 @@ class HotspotNode(NodeWrapper):
         # TODO (distance, later): Create the Float32 publisher and the timer here.
 
     def _set_hotspot_state(self, hotspot_state: SrvTypeRequest, response: SrvTypeResponse) -> SrvTypeResponse:
-        # Check if hotspot already in requested state
-        if hotspot_state.data == hotspot_backend.hotspot_active():
-            response.success = True
-            response.message = "ok"
-
         try:
-            # Enable on true, disable on false
-            if hotspot_state.data:
-                hotspot_backend.hotspot_start()
-            else:
-                hotspot_backend.hotspot_stop()
+            # Only change the state if the hotspot is not already in the requested state
+            if hotspot_state.data != hotspot_backend.hotspot_active():
+                if hotspot_state.data:
+                    hotspot_backend.hotspot_start()
+                else:
+                    hotspot_backend.hotspot_stop()
 
-            # Return ok
             response.success = True
             response.message = "ok"
         except Exception as e:
-            # Log on error
+            # Log and return the error message
             self.node.get_logger().error(f"Hotspot error: {e}")
-
-            # Return the error message
             response.success = False
             response.message = str(e)
         return response
 
     def destroy_node(self) -> None:
-        # Disable the hotspot when node gets destroyed
-        hotspot_response: SetBool = SetBool()
-        self._set_hotspot_state(hotspot_state=False, response=hotspot_response)
+        # Disable the hotspot when the node gets destroyed
+        self._set_hotspot_state(SetBool.Request(data=False), SetBool.Response())
 
         # Destroy the node
         self.node.destroy_node()
