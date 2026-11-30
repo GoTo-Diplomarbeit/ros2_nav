@@ -3,7 +3,7 @@
 #
 #   bash scripts/build_run_define_rooms.sh [world]
 #
-# Opens the map image (maps/<world>.png, saved at the end of build_run_sim_mapping.sh) in a window.
+# Opens the map image (maps/<world>.png, saved at the end of build_run_sim_autonomous_mapping.sh) in a window.
 # For each room: type its name here, click its corners in the window, then where the robot should
 # stop and a point in the direction it should face. The rooms are saved in maps/<world>_rooms.yaml,
 # in metres on the map, after every room. To delete a room, edit that file by hand.
@@ -21,7 +21,7 @@ run_in_docker "$@"   # on the host: start the container and run this script in i
 trap give_files_back EXIT   # the container runs as root - hand the room file back to you
 
 if [[ ! -f "$MAP_DIR/$MAP_NAME.yaml" ]]; then
-    echo "No map image for world '$WORLD' yet. Map it first: bash scripts/build_run_sim_mapping.sh $WORLD"
+    echo "No map image for world '$WORLD' yet. Map it first: bash scripts/build_run_sim_autonomous_mapping.sh $WORLD"
     exit 1
 fi
 

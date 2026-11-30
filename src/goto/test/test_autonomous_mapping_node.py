@@ -129,7 +129,6 @@ def explorer(rclpy_context, monkeypatch):
     node = AutonomousMappingNode()
     node._navigator = FakeNav2()
     node._path_planner = FakePlanner()
-    node._info_time = time.monotonic()
     monkeypatch.setattr(node, "_robot_xy", lambda: (1.0, 1.5))
     yield node
     node.destroy_node()
@@ -263,29 +262,6 @@ def test_a_map_with_a_small_free_patch_and_no_frontier_is_not_done(explorer):
 
     assert explorer.status_text() == "waiting"
     assert explorer._waiting_for == "costmap"
-
-
-def test_a_silent_rtabmap_stops_new_goals(explorer):
-    explorer._p.wait_for_rtabmap = True  # the RTAB-Map version (build_run_sim_autonomous_mapping.sh)
-    give_map(explorer, room_grid(door=True))
-    explorer._info_time = time.monotonic() - 60
-
-    explorer._explore(time.monotonic())
-
-    assert explorer._waiting_for == "rtabmap"
-    assert explorer._navigator.sent == []
-
-
-def test_without_rtabmap_a_silent_info_topic_does_not_stop_the_explorer(explorer):
-    # slam_toolbox version (the default): wait_for_rtabmap is false, so the missing /info is no reason to wait
-    assert explorer._p.wait_for_rtabmap is False
-    give_map(explorer, room_grid(door=True))
-    explorer._info_time = time.monotonic() - 60
-
-    explorer._explore(time.monotonic())
-
-    assert explorer._waiting_for == ""
-    assert len(explorer._navigator.sent) == 1
 
 
 def test_the_time_limit_pauses_the_robot(explorer):

@@ -54,20 +54,10 @@ gz-transport discovers the server via multicast and Arch has no multicast route 
 The container therefore sets `GZ_IP=127.0.0.1` (see `docker-compose.yaml`), so gz-transport uses loopback
 instead - no host changes needed. After updating, recreate the container once (`docker compose up -d`).
 
-### Map a world (RTAB-Map, drive with the keyboard)
+### Map a world on its own (autonomous, slam_toolbox)
 
 ```shell
-bash scripts/build_run_sim_mapping.sh [world] [--new]
-```
-
-One map per world is saved in `maps/<world>.db` (gitignored) and continued on the next run; `--new` starts over.
-At the end of each run the 2D map is also saved as `maps/<world>.png` + `maps/<world>.yaml` (for the app).
-Stop with Ctrl+C in the script's terminal, not with `docker compose down`, otherwise the map may not be saved.
-
-### Map a world on its own (slam_toolbox, autonomous)
-
-```shell
-bash scripts/build_run_sim_autonomous_mapping_slam_toolbox.sh [world]
+bash scripts/build_run_sim_autonomous_mapping.sh [world]
 ```
 
 The robot explores the floor by itself: it drives to the edge of the known map (a "frontier") again and again,
@@ -88,8 +78,8 @@ The robot stops and waits when no frontier is left (`done`), when frontiers are 
 or after 30 minutes (`time_limit`). Then press `x` to save, or drive to a missed area by hand and press `p` to
 continue.
 
-Result in `maps/` (always a new map; an older one is moved to `<world>_slam_toolbox_old_<date>.*`):
-`<world>_slam_toolbox.png` + `.yaml` is the 2D map, `.posegraph` + `.data` is slam_toolbox's own file. Logs are in
+Result in `maps/` (gitignored; always a new map, an older one and its rooms file are moved to `<world>_old_<date>.*`):
+`<world>.png` + `.yaml` is the 2D map, `.posegraph` + `.data` is slam_toolbox's own file. Logs are in
 `log/sim_runs/<date>/`: `explorer.log` (what the explorer did), `drift.csv` + `drift_summary.txt` (how far the SLAM
 pose was from the real one in the simulator) and `cut_off_*.npz` (the costmap around the robot whenever it was
 cut off from all frontiers).
@@ -97,16 +87,15 @@ cut off from all frontiers).
 While exploring the robot drives backwards when the path leads behind it, and Nav2 uses a wider safety margin around
 walls (`config/nav2_exploration_overrides.yaml`). Normal navigation keeps the plain `config/nav2_params.yaml`.
 
-`scripts/build_run_sim_autonomous_mapping.sh` is the same with RTAB-Map. It is not maintained any more and not
-tested with the latest changes.
-
-### Navigate on a saved map (RTAB-Map + Nav2)
+### Navigate on a saved map (slam_toolbox + Nav2)
 
 ```shell
 bash scripts/build_run_sim_navigation.sh [world]
 ```
 
-Set goals in rviz with "2D Goal Pose". Logs of both scripts are in `log/sim_runs/`.
+slam_toolbox loads `maps/<world>.posegraph` in localization mode and tracks the robot on it without changing the
+map. Set goals in rviz with "2D Goal Pose". If the robot isn't where the map says, click "2D Pose Estimate".
+Logs of both scripts are in `log/sim_runs/`.
 
 ### Define rooms (for the app's room selection)
 
@@ -116,7 +105,7 @@ bash scripts/build_run_define_rooms.sh [world]
 
 Opens the map image of a mapped world. For each room: type its name in the terminal, click its corners in the
 window, then where the robot should stop and a point in the direction it should face. The rooms are saved in
-`maps/<world>_rooms.yaml` (in metres on the map). After continuing a map, check that the rooms still fit.
+`maps/<world>_rooms.yaml` (in metres on the map). A new mapping run moves the old rooms file aside, so define the rooms again.
 
 **Rooms from the app:** the app sends all rooms of the map as a JSON list, in metres on the map, with the
 same fields as the room file (`yaw` = heading at the goal in radians, 0 = along the map's x axis):

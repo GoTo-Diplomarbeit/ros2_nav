@@ -13,6 +13,6 @@
 __pycache__/
 /weights/
 
-# Map files (RTAB-Map .db, map image + .yaml, room files) are transferred by hand, not via git.
+# Map files (slam_toolbox posegraph + data, map image + .yaml, room files) are transferred by hand, not via git.
 # Files git already tracks (the old room_map.* / school_mockup.*) stay tracked.
 /maps/*

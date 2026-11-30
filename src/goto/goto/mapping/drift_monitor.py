@@ -3,7 +3,7 @@ Drift Monitor - measures how far the robot's estimated position is from where th
 
     /odom/ground_truth   (nav_msgs/Odometry)  the robot's real pose in Gazebo, bridged by the simulator
     /cmd_vel             (geometry_msgs/Twist) what Nav2 (or the keys) tells the robot to do
-    TF map -> base_footprint                  the pose SLAM (RTAB-Map or slam_toolbox) believes
+    TF map -> base_footprint                  the pose slam_toolbox believes
     TF odom -> base_footprint                 the pose of the odometry alone (what SLAM starts from)
 
 The three poses are in different frames, so each of them is laid over the real pose at the first sample (same start
