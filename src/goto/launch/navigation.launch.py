@@ -13,7 +13,7 @@ def generate_launch_description():
     goto_share_directory = get_package_share_directory("goto")
     simulation_time_parameter = {"use_sim_time": True}
 
-    # The defaults keep bringup.launch.py as it was. The slam_toolbox autonomous mapping script sets all four.
+    # The defaults keep bringup.launch.py as it was. The mapping and navigation scripts set them.
     nav2_params_argument = DeclareLaunchArgument(
         "nav2_params",
         default_value=os.path.join(goto_share_directory, "config", "nav2_params.yaml"),
@@ -23,6 +23,11 @@ def generate_launch_description():
         "slam_params",
         default_value=os.path.join(goto_share_directory, "config", "slam_params.yaml"),
         description="The slam_toolbox parameter file (the exploration script passes a merged copy).",
+    )
+    slam_launch_argument = DeclareLaunchArgument(
+        "slam_launch",
+        default_value="online_async_launch.py",
+        description="slam_toolbox's launch file: online_async_launch.py maps, localization_launch.py only localizes.",
     )
     use_rviz_argument = DeclareLaunchArgument(
         "rviz", default_value="false", description="Also start rviz2. Launch the simulator with rviz:=false then."
@@ -52,7 +57,9 @@ def generate_launch_description():
 
     slam_toolbox_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(get_package_share_directory("slam_toolbox"), "launch", "online_async_launch.py")
+            PathJoinSubstitution(
+                [get_package_share_directory("slam_toolbox"), "launch", LaunchConfiguration("slam_launch")]
+            )
         ),
         launch_arguments={
             "use_sim_time": "true",
@@ -84,6 +91,7 @@ def generate_launch_description():
         [
             nav2_params_argument,
             slam_params_argument,
+            slam_launch_argument,
             use_rviz_argument,
             rviz_config_argument,
             pointcloud_to_laserscan_node,

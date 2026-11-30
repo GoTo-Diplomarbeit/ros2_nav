@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Shared code of build_run_sim_mapping.sh and build_run_sim_navigation.sh (loaded with "source").
+# Shared code of build_run_sim_autonomous_mapping.sh and build_run_sim_navigation.sh (loaded with "source").
 #
 # Everything runs inside the Docker container. Started on the host, a script starts the
 # container and then runs itself again inside it (run_in_docker). Only the project folder
 # is shared with the host (it is /ws in the container), so maps and logs are kept there:
-#   maps/<world>.db        one RTAB-Map map per world (gitignored)
+#   maps/<world>.*         one slam_toolbox map per world: .png + .yaml (the 2D map), .posegraph + .data (gitignored)
 #   log/sim_runs/<date>/   the logs of each run
 #
 # No "set -e" on purpose: the wait functions return error codes that the scripts check.
@@ -12,8 +12,6 @@
 # Sensors the sim doesn't need to render for mapping/navigation (saves a lot of CPU): only the
 # Velodyne, IMU and leg data are used. vision_node/camera_node get no images in these runs.
 SIM_EXTRA_ARGS="disable_d455:=true disable_camera:=true disable_lidar_l1:=true"
-RTABMAP_ATTEMPTS=3              # restarts if RTAB-Map gets stuck at startup
-RTABMAP_STOP_SECONDS=60         # time RTAB-Map gets to save the map (a running map update took 16 s)
 SERVICE="${SERVICE:-release}"   # Docker service; "release-nvidia" renders on the NVIDIA GPU
 GUI="${GUI:-true}"              # "false" = Gazebo without its window (about one CPU core and some GPU memory less)
 ODOM_SCALER="${ODOM_SCALER:-1.35}"   # the simulator's image has 0.9: its odometry reports only about 61% of the real
@@ -24,19 +22,15 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the project fold
 MAP_DIR="$REPO_DIR/maps"
 
 # Ids of what this run started, so the cleanup stops exactly these.
-# RTABMAP_ID is the SLAM launch: the slam_toolbox script puts its launch there too and sets SLAM_NAME
-# for the messages.
+# SLAM_ID is the launch with slam_toolbox, Nav2 and rviz.
 SIM_ID=""
-RTABMAP_ID=""
-SLAM_NAME="RTAB-Map"
-WATCHER_ID=""
+SLAM_ID=""
 DRIFT_ID=""
 
 # Programs of which only one copy may run - two would fight over /map and map->odom.
 # "^" = start of the command line, so e.g. an editor that has "gz sim" in its title doesn't match.
 RUNNING_PATTERNS=(
     "^gz sim"
-    "^[^ ]*rtabmap_slam/rtabmap"
     "^[^ ]*slam_toolbox/[^ ]*slam_toolbox_node"
     "^[^ ]*nav2_bt_navigator/bt_navigator"
     "^[^ ]*python3 [^ ]*/teleop_twist_keyboard( |$)"
@@ -58,7 +52,7 @@ refuse_if_already_running() {
 }
 
 # Sends Ctrl+C to the run script inside the container - to its whole process group, as a
-# terminal does, so teleop ends too. The script then stops everything and RTAB-Map saves the map.
+# terminal does, so teleop ends too. The script then saves the map and stops everything.
 # No input/output: this runs when the terminal is already gone.
 stop_script_in_container() {
     docker compose exec -T -e SCRIPT="$CONTAINER_SCRIPT" "$SERVICE" \
@@ -119,9 +113,9 @@ build_goto() {
     fi
 }
 
-# Checks $WORLD, loads ROS, builds goto, creates the log folder and works out the map file.
+# Checks $WORLD, loads ROS, builds goto, creates the log folder and works out the map name.
 # Also sets the traps: Ctrl+C or a closed terminal -> exit -> stop_on_exit.
-# Sets LOG_DIR, MAP_NAME, MAP_FILE.
+# Sets LOG_DIR and MAP_NAME.
 setup_run() {
     trap stop_on_exit EXIT
     trap 'exit 130' INT TERM HUP
@@ -141,7 +135,6 @@ setup_run() {
     LOG_DIR="$REPO_DIR/log/sim_runs/$(date +%Y-%m-%d_%H-%M-%S)"
     mkdir -p "$LOG_DIR"
     MAP_NAME="$(basename "$WORLD" .sdf)"   # "default" -> default, "/ws/x/my_world.sdf" -> my_world
-    MAP_FILE="$MAP_DIR/$MAP_NAME.db"
 
     source /opt/ros/jazzy/setup.bash
     source /unitree_go2_sim/install/setup.bash   # the simulator, built into the Docker image
@@ -180,8 +173,8 @@ wait_for_message() {
     return 1
 }
 
-# Stops every process of a session: first like Ctrl+C (RTAB-Map saves the map then),
-# by force after <max_seconds> (default 15). Returns 1 if it had to use force.
+# Stops every process of a session: first like Ctrl+C, by force after <max_seconds> (default 15).
+# Returns 1 if it had to use force.
 stop_session() {
     local session_id=$1 max_seconds=${2:-15}
     [[ -z "$session_id" ]] && return 0
@@ -194,24 +187,23 @@ stop_session() {
     return 1
 }
 
-# Stops everything this run started and says if the map may not have been saved.
-# Returns 0 = map saved (or RTAB-Map never started), 1 = RTAB-Map had to be killed,
-# 2 = RTAB-Map had already died during the run.
+# Stops everything this run started and says if slam_toolbox stopped cleanly.
+# Returns 0 = yes (or it never started), 1 = slam_toolbox had to be killed,
+# 2 = slam_toolbox had already died during the run.
 stop_everything() {
-    [[ -n "$WATCHER_ID" ]] && kill "$WATCHER_ID" 2>/dev/null
     if [[ -z "$SIM_ID" ]]; then   # failed before anything was started
         give_files_back
         return 0
     fi
     local result=0
     echo
-    echo "Stopping everything (saving the map can take up to a minute) ..."
-    if [[ -n "$RTABMAP_ID" ]] && ! kill -0 "$RTABMAP_ID" 2>/dev/null; then
+    echo "Stopping everything ..."
+    if [[ -n "$SLAM_ID" ]] && ! kill -0 "$SLAM_ID" 2>/dev/null; then
         result=2
-        echo "$SLAM_NAME had stopped by itself during the run - the map lacks what came after (see its log)."
-    elif ! stop_session "$RTABMAP_ID" "$RTABMAP_STOP_SECONDS"; then
+        echo "slam_toolbox had stopped by itself during the run - the map lacks what came after (see its log)."
+    elif ! stop_session "$SLAM_ID"; then
         result=1
-        echo "$SLAM_NAME had to be killed - the map may be incomplete."
+        echo "slam_toolbox had to be killed - the map may be incomplete."
     fi
     stop_session "$SIM_ID"
     give_files_back
@@ -234,11 +226,11 @@ stop_on_exit() {
     after_stop $?
 }
 
-# Saves the 2D map RTAB-Map currently publishes on /map as maps/<world>.png + maps/<world>.yaml
-# (resolution and origin, to convert pixels to metres). This is what the app shows.
-# RTAB-Map must still be running, so call it from before_stop.
+# Saves the 2D map slam_toolbox currently publishes on /map as maps/<world>.png + maps/<world>.yaml
+# (resolution and origin, to convert pixels to metres). This is what the website shows.
+# slam_toolbox must still be running, so call it from before_stop.
 save_map_image() {
-    [[ -n "$RTABMAP_ID" ]] && kill -0 "$RTABMAP_ID" 2>/dev/null || return 0
+    [[ -n "$SLAM_ID" ]] && kill -0 "$SLAM_ID" 2>/dev/null || return 0
     echo
     echo "Saving the map image for the app ..."
     if timeout 30 ros2 run nav2_map_server map_saver_cli -f "$MAP_DIR/$MAP_NAME" --fmt png \
@@ -282,8 +274,8 @@ PY
 }
 
 # Starts the simulator and waits until the lidar and the odometry run. Sets SIM_ID.
-# static_map_to_odom:=false - RTAB-Map publishes map->odom, so the sim must not.
-# rviz:=false - navigation_rtabmap.launch.py brings its own rviz.
+# static_map_to_odom:=false - slam_toolbox publishes map->odom, so the sim must not.
+# rviz:=false - navigation.launch.py brings its own rviz.
 start_simulator() {
     echo "[1/3] Starting the simulator, world '$WORLD' (log: $LOG_DIR/sim.log)"
     if set_odom_scaler "$ODOM_SCALER"; then
@@ -317,48 +309,6 @@ start_simulator() {
     sleep 5   # give the robot a moment to finish standing up
 }
 
-# Starts navigation_rtabmap.launch.py with this world's map and waits until RTAB-Map works.
-# Args: <description> <launch arguments ...>. Sets RTABMAP_ID.
-# RTAB-Map sometimes starts but processes no scans (cause not found yet). A working one
-# publishes /info about once per second, so if none arrives, the launch is restarted.
-start_rtabmap() {
-    local description=$1; shift
-    local attempt log_file
-    for attempt in $(seq "$RTABMAP_ATTEMPTS"); do
-        log_file="$LOG_DIR/rtabmap_attempt$attempt.log"
-        echo "[2/3] Starting $description (log: $log_file)"
-        RTABMAP_ID=$(start_in_background "$log_file" ros2 launch goto navigation_rtabmap.launch.py \
-            database_path:="$MAP_FILE" delete_db:=false "$@")
-        echo "      waiting for RTAB-Map to process its first scans ..."
-        wait_for_message /info 30 "$RTABMAP_ID" && return 0
-
-        echo "      RTAB-Map processes no scans (attempt $attempt/$RTABMAP_ATTEMPTS). Its last warnings:"
-        grep -E "WARN|ERROR" "$log_file" | grep rtabmap | tail -3 | cut -c1-200 | sed 's/^/        /'
-        stop_session "$RTABMAP_ID" "$RTABMAP_STOP_SECONDS"   # it saves the loaded map when it stops
-        RTABMAP_ID=""
-    done
-    echo "      Giving up. See $LOG_DIR"
-    exit 1
-}
-
-# Run in the background ("&"): waits until RTAB-Map (localization mode) has found the robot
-# on the loaded map, then calls the given function once.
-watch_localization() {
-    local on_found=$1 started=$SECONDS hint_shown=false
-    while kill -0 "$RTABMAP_ID" 2>/dev/null; do
-        # /localization_pose comes each time a scan matched the loaded map
-        if timeout 5 ros2 topic echo /localization_pose --once --field header.stamp > /dev/null 2>&1; then
-            "$on_found"
-            return
-        fi
-        if [[ $hint_shown == false ]] && (( SECONDS - started > 30 )); then
-            hint_shown=true
-            echo ">>> Robot not found on the map yet. It is assumed to start where the map started."
-            echo "    If it doesn't, click \"2D Pose Estimate\" in rviz on its real position."
-        fi
-    done
-}
-
 # Starts the drift monitor (goto/mapping/drift_monitor.py): once per second it compares where SLAM and the odometry
 # think the robot is with where the simulator really has it. Files in the run's log folder: drift.csv and
 # drift_summary.txt. Only for the simulator. Sets DRIFT_ID.
@@ -374,68 +324,4 @@ stop_drift_monitor() {
     echo
     echo "Drift against the simulator's real position (every second in $LOG_DIR/drift.csv):"
     sed 's/^/    /' "$LOG_DIR/drift_summary.txt"
-}
-
-# ---- Shared by build_run_sim_mapping.sh and build_run_sim_autonomous_mapping.sh ------------------------
-
-# Prepares maps/<world>.db. NEW_MAP=true moves the old map aside; otherwise an existing map is
-# continued. Sets CONTINUE_MAP and makes maps/<world>.backup.db, the state before this run.
-prepare_map_file() {
-    mkdir -p "$MAP_DIR"
-    if [[ "$NEW_MAP" == true && -f "$MAP_FILE" ]]; then
-        local old_map="${MAP_NAME}_old_$(date +%Y-%m-%d_%H-%M-%S).db"
-        mv "$MAP_FILE" "$MAP_DIR/$old_map"
-        rm -f "$MAP_DIR/$MAP_NAME.backup.db"   # belonged to the old map, which is kept in $old_map
-        echo "--new: the old map was moved to maps/$old_map"
-        # The rooms are in the old map's coordinates, so they go with it. The image is made new at the end.
-        if [[ -f "$MAP_DIR/${MAP_NAME}_rooms.yaml" ]]; then
-            mv "$MAP_DIR/${MAP_NAME}_rooms.yaml" "$MAP_DIR/${old_map%.db}_rooms.yaml"
-            echo "       its rooms were moved to maps/${old_map%.db}_rooms.yaml - define the rooms again"
-        fi
-        rm -f "$MAP_DIR/$MAP_NAME.png" "$MAP_DIR/$MAP_NAME.yaml"
-    fi
-    if [[ -f "$MAP_FILE" ]]; then
-        CONTINUE_MAP=true
-        cp "$MAP_FILE" "$MAP_DIR/$MAP_NAME.backup.db"
-        echo "Continuing maps/$MAP_NAME.db"
-    else
-        echo "New map: maps/$MAP_NAME.db"
-    fi
-}
-
-# Called once RTAB-Map has found the robot on the continued map (see watch_localization)
-switch_to_mapping() {
-    if ros2 service call /rtabmap/set_mode_mapping std_srvs/srv/Empty > /dev/null 2>&1; then
-        touch "$LOG_DIR/robot_found"   # for mapping_before_stop: the map is being extended now
-        echo ">>> Robot found on the map - new areas are added from now on."
-    else
-        echo ">>> Robot found, but switching to mapping failed - nothing new is added. Try by hand:"
-        echo "    ros2 service call /rtabmap/set_mode_mapping std_srvs/srv/Empty"
-    fi
-}
-
-# The hooks of stop_on_exit for the mapping scripts. A script calls them from its own before_stop and
-# after_stop. Needs NEW_MAP, CONTINUE_MAP and MAP_IMAGE_SAVED to be set by the script.
-#
-# before_stop saves the map image while RTAB-Map still runs - but only if this run really built
-# the map: a new map, or a continued one after the robot was found (before that RTAB-Map only
-# localizes, and /map may be incomplete).
-mapping_before_stop() {
-    if [[ "$CONTINUE_MAP" == false || -f "$LOG_DIR/robot_found" ]]; then
-        save_map_image
-    else
-        echo "The robot was never found on the map - the map image is left as it was."
-    fi
-}
-
-mapping_after_stop() {
-    [[ -z "$RTABMAP_ID" ]] && return   # the run ended before RTAB-Map started
-    if [[ $1 == 0 ]]; then
-        echo "Map saved in maps/$MAP_NAME.db. Navigate on it: bash scripts/build_run_sim_navigation.sh $WORLD"
-    elif [[ "$CONTINUE_MAP" == true ]]; then
-        echo "The map as it was before this run: maps/$MAP_NAME.backup.db"
-    fi
-    if [[ "$MAP_IMAGE_SAVED" == true && -f "$MAP_DIR/${MAP_NAME}_rooms.yaml" ]]; then
-        echo "The map changed - check the rooms still fit: bash scripts/build_run_define_rooms.sh $WORLD"
-    fi
 }
