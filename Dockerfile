@@ -55,6 +55,14 @@ COPY /src/goto/package.xml .
 # Install every package declared inside the file
 RUN rosdep install --from-paths . --ignore-src -r -y
 
+# -------------------------------------------------
+# | Clone and build the website at docker startup |
+# -------------------------------------------------
+RUN apt-get install -y curl unzip
+COPY scripts/fetch_site.sh /fetch_site.sh
+RUN chmod +x /fetch_site.sh
+ENTRYPOINT ["/fetch_site.sh"]
+
 # ------------------------------------------------
 # | Robot image (no simulator, runs on the robot) |
 # ------------------------------------------------

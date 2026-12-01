@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 import uvicorn
 from fastapi import FastAPI, Request
 from starlette.responses import Response
+from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 
@@ -20,6 +21,7 @@ class WebServer:
     def __init__(self, port: int = 8000) -> None:
         self._port = port
         self._application = FastAPI()
+        self._application.mount("/", StaticFiles(directory="site", html=True), name="site")
 
     def start(self) -> None:
         """
